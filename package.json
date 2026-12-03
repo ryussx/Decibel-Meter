@@ -1,0 +1,17 @@
+{
+  "name": "decibel-meter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Decibel Meter — sound level meter for Android (Capacitor)",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/android": "8.4.1",
+    "@capacitor/core": "8.4.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.4.1"
+  }
+}

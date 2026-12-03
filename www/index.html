@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d10">
+<title>Decibel Meter</title>
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #14181d; --line: #232a32; --text: #e8edf2; --dim: #8693a0;
+    --ok: #35d07f; --warn: #f5b83d; --hot: #ff4d3d; --accent: #4db5ff;
+    --sat: max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
+    --sab: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
+  body { padding: calc(var(--sat) + 12px) 14px calc(var(--sab) + 16px); user-select: none; -webkit-user-select: none; }
+  .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 13px; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); margin: 0; font-weight: 600; }
+  .status { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.clip { background: var(--hot); box-shadow: 0 0 8px var(--hot); }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .readout { text-align: center; padding: 18px 14px 14px; }
+  .big { font-variant-numeric: tabular-nums; font-size: clamp(84px, 30vw, 132px); font-weight: 700; line-height: .95;
+    letter-spacing: -.03em; color: var(--ok); transition: color .2s; }
+  .unit { font-size: 15px; color: var(--dim); margin-top: 4px; letter-spacing: .08em; }
+  .desc { font-size: 15px; margin-top: 8px; min-height: 20px; }
+
+  .gauge { position: relative; height: 14px; border-radius: 7px; margin-top: 16px; overflow: hidden;
+    background: linear-gradient(90deg, var(--ok) 0%, var(--ok) 38%, var(--warn) 55%, var(--hot) 75%, var(--hot) 100%); }
+  .gauge .mask { position: absolute; top: 0; right: 0; bottom: 0; background: #1d232a; width: 100%; }
+  .gauge .maxmark { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; left: 0; opacity: .9; }
+  .scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--dim); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 4px; text-align: center; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 650; }
+  .stat span { font-size: 10px; color: var(--dim); letter-spacing: .12em; }
+
+  .lbl { font-size: 10px; color: var(--dim); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 8px;
+    display: flex; justify-content: space-between; }
+  canvas { width: 100%; display: block; }
+  #chart { height: 120px; } #spec { height: 90px; }
+
+  .row { display: flex; gap: 8px; }
+  .seg { flex: 1; display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 600;
+    padding: 10px 0; border-radius: 9px; }
+  .seg button.on { background: #26303a; color: var(--text); }
+  .btn { flex: 1; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 15px; font-weight: 600;
+    padding: 14px 0; border-radius: 12px; }
+  .btn:active, .seg button:active { filter: brightness(1.3); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #04121d; }
+
+  details summary { list-style: none; font-size: 13px; color: var(--dim); display: flex; justify-content: space-between; }
+  details summary::-webkit-details-marker { display: none; }
+  details[open] summary { margin-bottom: 12px; }
+  .cal { display: flex; align-items: center; gap: 8px; }
+  .cal button { width: 48px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #1b2128; color: var(--text); font-size: 15px; font-weight: 600; }
+  .cal .val { flex: 1; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 650; }
+  .cal input { flex: 1; min-width: 0; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #0e1216; color: var(--text);
+    font-size: 16px; padding: 0 12px; user-select: text; -webkit-user-select: text; }
+  .cal .wide { width: auto; padding: 0 14px; }
+  .note { font-size: 12px; color: var(--dim); line-height: 1.45; margin: 10px 0 0; }
+
+  #overlay { position: fixed; inset: 0; background: rgba(11,13,16,.96); display: none; flex-direction: column; align-items: center;
+    justify-content: center; gap: 16px; padding: 28px; text-align: center; z-index: 10; }
+  #overlay.show { display: flex; }
+  #overlay p { color: var(--dim); font-size: 15px; line-height: 1.5; margin: 0; max-width: 320px; }
+  #overlay .btn { flex: none; padding: 16px 44px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Decibel Meter</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusTxt">Idle</span></div>
+  </header>
+
+  <section class="panel readout">
+    <div class="big" id="big">--.-</div>
+    <div class="unit" id="unit">dB(A) · FAST</div>
+    <div class="desc" id="desc">&nbsp;</div>
+    <div class="gauge"><div class="mask" id="mask"></div><div class="maxmark" id="maxmark"></div></div>
+    <div class="scale"><span>20</span><span>40</span><span>60</span><span>80</span><span>100</span><span>120</span></div>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><b id="sMin">--</b><span>MIN</span></div>
+    <div class="stat"><b id="sAvg">--</b><span>AVG</span></div>
+    <div class="stat"><b id="sMax">--</b><span>MAX</span></div>
+    <div class="stat"><b id="sPeak">--</b><span>PEAK</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="lbl"><span>Last 60 seconds</span><span id="elapsed">0:00</span></div>
+    <canvas id="chart"></canvas>
+  </section>
+
+  <section class="panel">
+    <div class="lbl"><span>Spectrum</span><span id="domF">&nbsp;</span></div>
+    <canvas id="spec"></canvas>
+  </section>
+
+  <div class="row">
+    <div class="seg" id="segW">
+      <button data-w="A" class="on">A</button><button data-w="C">C</button><button data-w="Z">Z</button>
+    </div>
+    <div class="seg" id="segT">
+      <button data-t="fast" class="on">Fast</button><button data-t="slow">Slow</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <button class="btn primary" id="btnRun">Pause</button>
+    <button class="btn" id="btnReset">Reset</button>
+  </div>
+
+  <details class="panel">
+    <summary><span>Calibration</span><span id="calSum">+0.0 dB</span></summary>
+    <div class="cal">
+      <button data-d="-1">−1</button><button data-d="-0.1">−.1</button>
+      <div class="val" id="calVal">+0.0</div>
+      <button data-d="0.1">+.1</button><button data-d="1">+1</button>
+    </div>
+    <div class="cal" style="margin-top:10px">
+      <input id="refIn" type="number" inputmode="decimal" placeholder="Known level, e.g. 94">
+      <button class="wide" id="btnMatch">Match</button>
+      <button class="wide" id="btnZero">0</button>
+    </div>
+    <p class="note">Phone microphones are not calibrated. If you have a reference sound level meter or a 94 dB calibrator,
+      type its reading and tap Match while both hear the same steady sound. Otherwise nudge the trim until a quiet
+      bedroom reads about 30 dB(A). The trim is saved on this phone.</p>
+    <p class="note" id="expo"></p>
+  </details>
+</div>
+
+<div id="overlay">
+  <h1>Decibel Meter</h1>
+  <p id="ovMsg">Microphone access is needed to measure sound levels. Nothing is recorded or sent anywhere.</p>
+  <button class="btn primary" id="btnStart">Start</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const BASE_OFFSET = 110;      // dBFS -> dB SPL estimate for an unprocessed Android mic
+const LO = 20, HI = 120;      // gauge / chart range
+const HIST_SEC = 60, TICK_MS = 50;
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+
+const S = {
+  weighting: store.get('dbm.w', 'A'),
+  resp: store.get('dbm.t', 'fast'),
+  trim: parseFloat(store.get('dbm.trim', '0')) || 0,
+  running: false, wantRun: true,
+  ctx: null, stream: null, src: null, anLevel: null, anSpec: null, chain: [],
+  buf: null, fbuf: null,
+  smooth: 0, primed: false, level: NaN,
+  min: Infinity, max: -Infinity, peak: -Infinity,
+  eSum: 0, eTime: 0,
+  hist: [], lastT: 0, timer: null, clipUntil: 0
+};
+
+/* ---------- weighting filters (first-order sections, bilinear transform) ---------- */
+function sections(kind) {
+  if (kind === 'A') return [['hp',20.598997],['hp',20.598997],['hp',107.65265],['hp',737.86223],['lp',12194.217],['lp',12194.217]];
+  if (kind === 'C') return [['hp',20.598997],['hp',20.598997],['lp',12194.217],['lp',12194.217]];
+  return [];
+}
+function coeffs(type, f, fs) {
+  const K = 2 * fs, w = K * Math.tan(Math.PI * Math.min(f, fs * 0.45) / fs), d = K + w;
+  return type === 'hp' ? { b: [K / d, -K / d], a: [1, (w - K) / d] } : { b: [w / d, w / d], a: [1, (w - K) / d] };
+}
+function magAt(c, f, fs) {            // |H(e^jw)| of a first-order section
+  const th = 2 * Math.PI * f / fs, cr = Math.cos(th), ci = -Math.sin(th);
+  const nr = c.b[0] + c.b[1] * cr, ni = c.b[1] * ci, dr = c.a[0] + c.a[1] * cr, di = c.a[1] * ci;
+  return Math.hypot(nr, ni) / Math.hypot(dr, di);
+}
+function buildChain() {
+  const { ctx, src, anLevel } = S;
+  if (!ctx) return;
+  try { src.disconnect(); } catch {}
+  S.chain.forEach(n => { try { n.disconnect(); } catch {} });
+  S.chain = [];
+  let node = src, g = 1;
+  for (const [type, f] of sections(S.weighting)) {
+    const c = coeffs(type, f, ctx.sampleRate);
+    g *= magAt(c, 1000, ctx.sampleRate);
+    const n = ctx.createIIRFilter(c.b, c.a);
+    node.connect(n); node = n; S.chain.push(n);
+  }
+  const gain = ctx.createGain(); gain.gain.value = 1 / g;   // 0 dB at 1 kHz
+  node.connect(gain); gain.connect(anLevel); S.chain.push(gain);
+  src.connect(S.anSpec);
+  S.primed = false;
+}
+
+/* ---------- audio start / stop ---------- */
+async function start() {
+  if (S.running) return;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nomic');
+    S.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }, video: false
+    });
+    const AC = window.AudioContext || window.webkitAudioContext;
+    S.ctx = new AC({ latencyHint: 'interactive' });
+    if (S.ctx.state === 'suspended') await S.ctx.resume();
+    S.src = S.ctx.createMediaStreamSource(S.stream);
+    S.anLevel = S.ctx.createAnalyser(); S.anLevel.fftSize = 2048; S.anLevel.smoothingTimeConstant = 0;
+    S.anSpec = S.ctx.createAnalyser(); S.anSpec.fftSize = 4096; S.anSpec.smoothingTimeConstant = 0.75;
+    S.anSpec.minDecibels = -100; S.anSpec.maxDecibels = -10;
+    S.buf = new Float32Array(S.anLevel.fftSize);
+    S.fbuf = new Uint8Array(S.anSpec.frequencyBinCount);
+    buildChain();
+    S.running = true; S.lastT = performance.now();
+    S.timer = setInterval(tick, TICK_MS);
+    $('overlay').classList.remove('show');
+    keepAwake(true); ui();
+  } catch (e) {
+    stop();
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    $('ovMsg').textContent = denied
+      ? 'Microphone permission was denied. Allow it in Settings → Apps → Decibel Meter → Permissions, then tap Start.'
+      : 'Could not open the microphone. Close other apps that may be using it, then tap Start.';
+    $('overlay').classList.add('show');
+  }
+}
+function stop() {
+  clearInterval(S.timer); S.timer = null;
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+  if (S.ctx) { try { S.ctx.close(); } catch {} }
+  S.stream = S.ctx = S.src = S.anLevel = S.anSpec = null; S.chain = [];
+  S.running = false; keepAwake(false); ui();
+}
+function keepAwake(on) {
+  try { const k = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.KeepAwake;
+    if (k) (on ? k.keepAwake() : k.allowSleep()).catch(() => {}); } catch {}
+}
+
+/* ---------- measurement loop ---------- */
+function tick() {
+  if (!S.running) return;
+  const now = performance.now(), dt = Math.min(0.5, (now - S.lastT) / 1000); S.lastT = now;
+  S.anLevel.getFloatTimeDomainData(S.buf);
+  let sum = 0, pk = 0;
+  for (let i = 0; i < S.buf.length; i++) { const v = S.buf[i]; sum += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+  const ms = sum / S.buf.length;
+  if (!(ms > 0) || !isFinite(ms)) return;            // filters still settling / silence
+  const off = BASE_OFFSET + S.trim;
+  const tau = S.resp === 'fast' ? 0.125 : 1.0;
+  if (!S.primed) { S.smooth = ms; S.primed = true; S.settle = now + 400; }
+  else S.smooth += (1 - Math.exp(-dt / tau)) * (ms - S.smooth);
+  S.level = 10 * Math.log10(S.smooth) + off;
+  if (pk >= 0.985) S.clipUntil = now + 1500;
+  if (now >= S.settle) {
+    S.eSum += ms * dt; S.eTime += dt;
+    if (S.level < S.min) S.min = S.level;
+    if (S.level > S.max) S.max = S.level;
+    const pdb = 20 * Math.log10(pk || 1e-9) + off; if (pdb > S.peak) S.peak = pdb;
+    S.hist.push([now, S.level]);
+    const cut = now - HIST_SEC * 1000;
+    while (S.hist.length && S.hist[0][0] < cut) S.hist.shift();
+  }
+  render(now);
+}
+
+/* ---------- rendering ---------- */
+const refs = [[25,'Near silence'],[35,'Quiet bedroom'],[45,'Library'],[55,'Quiet office'],[65,'Conversation'],[75,'Busy street'],
+  [85,'Heavy traffic'],[95,'Power tools'],[105,'Motorcycle / club'],[115,'Rock concert'],[Infinity,'Painfully loud']];
+const colorFor = v => v < 70 ? 'var(--ok)' : v < 85 ? 'var(--warn)' : 'var(--hot)';
+const fmt = v => isFinite(v) ? v.toFixed(1) : '--';
+const pct = v => Math.max(0, Math.min(1, (v - LO) / (HI - LO)));
+const leq = () => S.eTime > 0 ? 10 * Math.log10(S.eSum / S.eTime) + BASE_OFFSET + S.trim : NaN;
+
+function render(now) {
+  const v = S.level;
+  $('big').textContent = fmt(v); $('big').style.color = colorFor(v);
+  $('desc').textContent = refs.find(r => v < r[0])[1];
+  $('mask').style.width = (100 - pct(v) * 100) + '%';
+  $('maxmark').style.left = `calc(${pct(S.max) * 100}% - 1px)`;
+  $('maxmark').style.display = isFinite(S.max) ? '' : 'none';
+  const L = leq();
+  $('sMin').textContent = fmt(S.min); $('sAvg').textContent = fmt(L);
+  $('sMax').textContent = fmt(S.max); $('sPeak').textContent = fmt(S.peak);
+  const t = Math.floor(S.eTime); $('elapsed').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  const clip = now < S.clipUntil;
+  $('dot').className = 'dot ' + (clip ? 'clip' : 'live');
+  $('statusTxt').textContent = clip ? 'Mic overload' : 'Live';
+  if (S.weighting === 'A' && isFinite(L) && S.eTime > 5) {
+    const h = 8 / Math.pow(2, (L - 85) / 3);
+    $('expo').textContent = 'Average so far: ' + L.toFixed(1) + ' dB(A). NIOSH daily limit at this level: ' +
+      (h >= 24 ? 'no limit (below 80 dB)' : h >= 1 ? h.toFixed(1) + ' hours' : h * 60 >= 1 ? Math.round(h * 60) + ' minutes' : 'under a minute') + '.';
+  } else $('expo').textContent = '';
+  drawChart(now); drawSpec();
+}
+function fit(c) {
+  const r = devicePixelRatio || 1, w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return [c.getContext('2d'), w, h, r];
+}
+function drawChart(now) {
+  const [g, w, h, r] = fit($('chart'));
+  g.clearRect(0, 0, w, h);
+  g.font = (10 * r) + 'px system-ui'; g.textBaseline = 'middle';
+  for (const d of [40, 60, 80, 100]) {
+    const y = h - pct(d) * h;
+    g.strokeStyle = d === 80 ? '#3a2a2a' : '#232a32'; g.lineWidth = r; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    g.fillStyle = '#5c6875'; g.fillText(d, 2 * r, y - 7 * r);
+  }
+  if (S.hist.length < 2) return;
+  const x = t => w - (now - t) / (HIST_SEC * 1000) * w;
+  g.beginPath();
+  S.hist.forEach(([t, v], i) => { const X = x(t), Y = h - pct(v) * h; i ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+  g.strokeStyle = '#4db5ff'; g.lineWidth = 1.8 * r; g.lineJoin = 'round'; g.stroke();
+  g.lineTo(x(S.hist[S.hist.length - 1][0]), h); g.lineTo(x(S.hist[0][0]), h); g.closePath();
+  g.fillStyle = 'rgba(77,181,255,.12)'; g.fill();
+}
+function drawSpec() {
+  const [g, w, h, r] = fit($('spec'));
+  g.clearRect(0, 0, w, h);
+  if (!S.anSpec) return;
+  S.anSpec.getByteFrequencyData(S.fbuf);
+  const fs = S.ctx.sampleRate, n = S.fbuf.length, hz = fs / 2 / n;
+  const N = 30, f0 = 31.5, f1 = Math.min(16000, fs / 2 * 0.95), gap = 2 * r, bw = (w - gap * (N - 1)) / N;
+  let best = 0, bestI = 0;
+  for (let i = 0; i < N; i++) {
+    const a = f0 * Math.pow(f1 / f0, i / N), b = f0 * Math.pow(f1 / f0, (i + 1) / N);
+    const i0 = Math.max(1, Math.floor(a / hz)), i1 = Math.max(i0, Math.min(n - 1, Math.ceil(b / hz) - 1));
+    let m = 0; for (let k = i0; k <= i1; k++) if (S.fbuf[k] > m) m = S.fbuf[k];
+    if (m > best) { best = m; bestI = i0; for (let k = i0; k <= i1; k++) if (S.fbuf[k] === m) { bestI = k; break; } }
+    const bh = Math.max(r, m / 255 * h);
+    g.fillStyle = m > 215 ? '#ff4d3d' : m > 170 ? '#f5b83d' : '#35d07f';
+    g.fillRect(i * (bw + gap), h - bh, bw, bh);
+  }
+  const f = bestI * hz;
+  $('domF').textContent = best > 40 ? 'Loudest: ' + (f >= 1000 ? (f / 1000).toFixed(1) + ' kHz' : Math.round(f) + ' Hz') : ' ';
+}
+
+/* ---------- controls ---------- */
+function resetStats() {
+  S.min = Infinity; S.max = -Infinity; S.peak = -Infinity; S.eSum = 0; S.eTime = 0; S.hist = [];
+  if (!S.running) { $('sMin').textContent = $('sAvg').textContent = $('sMax').textContent = $('sPeak').textContent = '--';
+    $('elapsed').textContent = '0:00'; drawChart(performance.now()); }
+}
+function ui() {
+  $('btnRun').textContent = S.running ? 'Pause' : 'Resume';
+  if (!S.running) { $('dot').className = 'dot'; $('statusTxt').textContent = 'Paused'; }
+  $('unit').textContent = (S.weighting === 'Z' ? 'dB(Z)' : 'dB(' + S.weighting + ')') + ' · ' + S.resp.toUpperCase();
+  document.querySelectorAll('#segW button').forEach(b => b.classList.toggle('on', b.dataset.w === S.weighting));
+  document.querySelectorAll('#segT button').forEach(b => b.classList.toggle('on', b.dataset.t === S.resp));
+  const t = (S.trim >= 0 ? '+' : '−') + Math.abs(S.trim).toFixed(1);
+  $('calVal').textContent = t; $('calSum').textContent = t + ' dB';
+}
+function setTrim(v) { S.trim = Math.max(-40, Math.min(40, Math.round(v * 10) / 10)); store.set('dbm.trim', S.trim); ui(); }
+
+$('segW').addEventListener('click', e => { const w = e.target.dataset.w; if (!w || w === S.weighting) return;
+  S.weighting = w; store.set('dbm.w', w); buildChain(); resetStats(); ui(); });
+$('segT').addEventListener('click', e => { const t = e.target.dataset.t; if (!t) return; S.resp = t; store.set('dbm.t', t); ui(); });
+$('btnRun').addEventListener('click', () => { S.wantRun = !S.running; S.running ? stop() : start(); });
+$('btnReset').addEventListener('click', resetStats);
+$('btnStart').addEventListener('click', () => { S.wantRun = true; start(); });
+document.querySelectorAll('.cal button[data-d]').forEach(b => b.addEventListener('click', () => setTrim(S.trim + parseFloat(b.dataset.d))));
+$('btnZero').addEventListener('click', () => setTrim(0));
+$('btnMatch').addEventListener('click', () => {
+  const ref = parseFloat($('refIn').value);
+  if (!isFinite(ref) || !S.running || !isFinite(S.level)) return;
+  setTrim(S.trim + (ref - S.level)); resetStats(); $('refIn').blur();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (S.running) stop(); }
+  else if (S.wantRun && !S.running) start();
+});
+
+ui(); start();
+})();
+</script>
+</body>
+</html>
